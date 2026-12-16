@@ -1,74 +1,161 @@
-<!doctype html>
+
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Cafe Scout</title>
-    <link
-      rel="stylesheet"
-      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-      integrity="sha512-sA+e2Xv5lZ8tft1kYyqS/fWznuaCG2lKT9OAXoJ2i8LojRxurx8WcN6iYG3PaY5E9O+V1YQUiSO1kzWw5o7WlA=="
-      crossorigin=""
-    />
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
-  </head>
-  <body class="page">
-    <header class="app-header">
-      <div class="brand">
-        <span class="brand-icon" aria-hidden="true">☕</span>
-        <div class="brand-text">
-          <h1 class="app-title">Cafe Scout</h1>
-          <p class="app-tagline">Discover nearby cafés wherever you wander.</p>
-        </div>
-      </div>
-      <p class="app-meta">Powered by OpenStreetMap &amp; Overpass.</p>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Cafe Scout | Find Your Next Favorite Café</title>
+
+    <link rel="stylesheet"
+          href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='styles.css') }}">
+</head>
+
+<body>
+
+    <header class="navbar">
+        <a class="brand" href="/">
+            <img src="{{ url_for('static', filename='CafeRater logo.png') }}"
+                 alt="Cafe Scout logo">
+
+            <span>Cafe Scout</span>
+        </a>
+
+        <nav>
+            <a href="#explore">Explore</a>
+            <a href="#about">About</a>
+        </nav>
     </header>
 
-    <main class="app-layout" aria-label="Cafe finder">
-      <section class="map-panel" aria-label="Map view">
-        <div id="map" role="application" aria-label="Map of cafes"></div>
-      </section>
-      <aside class="results-panel" aria-label="Search controls and results">
-        <form class="search-form" id="search-form" novalidate>
-          <div class="field-group">
-            <label class="field-label" for="search-input">Search for a place</label>
-            <div class="input-row">
-              <input
-                id="search-input"
-                type="text"
-                name="q"
-                placeholder="Search a place…"
-                autocomplete="off"
-                aria-describedby="status"
-              />
-              <button id="btn-search" class="btn btn-secondary" type="button">Search</button>
-            </div>
-          </div>
-          <div class="form-actions">
-            <button id="btn-locate" class="btn btn-primary" type="button">Use my location</button>
-            <label class="field-label" for="radius-select">Radius</label>
-            <select id="radius-select" class="radius-select" aria-label="Search radius">
-              <option value="1000">1 km</option>
-              <option value="2000">2 km</option>
-              <option value="3000" selected>3 km</option>
-              <option value="5000">5 km</option>
-              <option value="8000">8 km</option>
-              <option value="10000">10 km</option>
-            </select>
-          </div>
-        </form>
+    <section class="hero">
+        <span class="eyebrow">DISCOVER SOMETHING LOCAL</span>
 
-        <div id="status" class="status" role="status" aria-live="polite"></div>
+        <h1>Good coffee.<br>Great places.</h1>
 
-        <ul class="results-list" id="results" aria-label="Cafe results"></ul>
-      </aside>
+        <p>
+            Discover local cafés, explore new neighborhoods,
+            and find your next favorite coffee spot.
+        </p>
+
+        <a href="#explore" class="hero-button">
+            Explore Cafés
+        </a>
+    </section>
+
+    <main id="explore" class="explore-section">
+
+        <div class="section-heading">
+            <span class="eyebrow">YOUR NEXT COFFEE STOP</span>
+            <h2>Explore nearby cafés</h2>
+            <p>Search any location or discover cafés around you.</p>
+        </div>
+
+        <div class="app-layout">
+
+            <aside class="results-panel">
+
+                <form id="search-form" class="search-form">
+
+                    <h3>Find your coffee spot</h3>
+
+                    <label for="search-input">Location</label>
+
+                    <div class="input-row">
+                        <input
+                            id="search-input"
+                            type="text"
+                            placeholder="City or neighborhood"
+                            autocomplete="off">
+
+                        <button id="btn-search" type="submit">
+                            Search
+                        </button>
+                    </div>
+
+                    <button id="btn-locate" type="button"
+                            class="location-button">
+                        ◎ Use my location
+                    </button>
+
+                    <label for="radius-select">Search distance</label>
+
+                    <select id="radius-select">
+                        <option value="1609">1 mile</option>
+                        <option value="3219">2 miles</option>
+                        <option value="8047" selected>5 miles</option>
+                        <option value="16093">10 miles</option>
+                    </select>
+
+                </form>
+
+                <div class="results-heading">
+                    <h3>Nearby cafés</h3>
+                    <div id="status" role="status" aria-live="polite">
+                        Search a location to get started.
+                    </div>
+                </div>
+
+                <ul id="results" class="results-list"></ul>
+
+            </aside>
+
+            <section class="map-panel">
+                <div id="map" aria-label="Interactive café map"></div>
+            </section>
+
+        </div>
+
     </main>
 
-    <script
-      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-      integrity="sha512-vI7J3gFQ0pFB70dNDO7xjoMnIKPQ4j/wcgUp3NEiqPFcAckBW4iigFsMghvYDn8ApX2HFqcks8uuSS4o6Zh4qQ=="
-      crossorigin=""
-    ></script>
+    <section id="about" class="about-section">
+
+        <span class="eyebrow">OUR PURPOSE</span>
+
+        <h2>More than just coffee.</h2>
+
+        <p>
+            Cafe Scout makes discovering local coffee shops easier.
+            Whether you are traveling, studying, meeting friends,
+            or exploring your hometown, we help you find your
+            next coffee destination.
+        </p>
+
+        <div class="feature-grid">
+
+            <article class="feature-card">
+                <span>☕</span>
+                <h3>Discover Local</h3>
+                <p>Explore independent cafés and familiar favorites.</p>
+            </article>
+
+            <article class="feature-card">
+                <span>📍</span>
+                <h3>Explore Anywhere</h3>
+                <p>Find coffee shops near you or in a new city.</p>
+            </article>
+
+            <article class="feature-card">
+                <span>🗺️</span>
+                <h3>Plan Your Visit</h3>
+                <p>Use our interactive map to find your next stop.</p>
+            </article>
+
+        </div>
+
+    </section>
+
+    <footer>
+        <h3>Cafe Scout</h3>
+        <p>Discover. Explore. Sip.</p>
+        <p>Map data provided by OpenStreetMap and Overpass.</p>
+    </footer>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
     <script src="{{ url_for('static', filename='app.js') }}" defer></script>
-  </body>
+
+</body>
 </html>
