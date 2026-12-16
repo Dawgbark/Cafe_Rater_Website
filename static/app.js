@@ -1,303 +1,347 @@
-/* Frontend logic for the Cafe Scout experience.
- *
- * Features:
- *  - Geolocation based "Use my location" discovery.
- *  - Free text search powered by OpenStreetMap's Nominatim service.
- *  - Interactive Leaflet map paired with a modernized list UI.
- */
 
-const DEFAULT_COORDS = { lat: 39.1031, lon: -84.512 }; // Cincinnati demo
-const TILE_LAYER_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
-const TILE_LAYER_ATTRIBUTION = "© OpenStreetMap contributors";
-const EARTH_RADIUS_METERS = 6_371_000;
+/* Cafe Scout */
 
-const map = L.map("map").setView([DEFAULT_COORDS.lat, DEFAULT_COORDS.lon], 13);
-L.tileLayer(TILE_LAYER_URL, {
-  attribution: TILE_LAYER_ATTRIBUTION,
-  maxZoom: 19,
-}).addTo(map);
+const DEFAULT_COORDS = {
+    lat: 39.1031,
+    lon: -84.512
+};
+
+const map = L.map("map").setView(
+    [DEFAULT_COORDS.lat, DEFAULT_COORDS.lon],
+    13
+);
+
+L.tileLayer(
+    "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {
+        attribution:
+            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        maxZoom: 19
+    }
+).addTo(map);
 
 const markersLayer = L.layerGroup().addTo(map);
 
-const locateBtn = document.getElementById("btn-locate");
-const searchBtn = document.getElementById("btn-search");
+const cafeIcon = L.divIcon({
+    className: "",
+    html: '<div class="cafe-marker">☕</div>',
+    iconSize: [34, 34],
+    iconAnchor: [17, 17]
+});
+
+const searchForm = document.getElementById("search-form");
 const searchInput = document.getElementById("search-input");
+const searchBtn = document.getElementById("btn-search");
+const locateBtn = document.getElementById("btn-locate");
 const radiusSelect = document.getElementById("radius-select");
 const statusEl = document.getElementById("status");
 const resultsEl = document.getElementById("results");
-const searchForm = document.getElementById("search-form");
 
-let currentLocation = null;
-let isInitialLoad = true;
+let currentLocation = DEFAULT_COORDS;
+let activeRequest = 0;
 
-function setStatus(message, { isError = false } = {}) {
-  statusEl.textContent = message || "";
-  statusEl.classList.toggle("is-error", Boolean(isError));
+function setStatus(message, isError = false) {
+    statusEl.textContent = message;
+    statusEl.classList.toggle("is-error", isError);
 }
 
-function setLoading(button, isLoading, idleLabel) {
-  if (!button) return;
-  if (isLoading) {
-    button.dataset.label = button.textContent;
-    button.textContent = idleLabel || "Working…";
-  } else if (button.dataset.label) {
-    button.textContent = button.dataset.label;
-    delete button.dataset.label;
-  }
-  button.disabled = isLoading;
+function distanceMiles(lat1, lon1, lat2, lon2) {
+    const radians = value => value * Math.PI / 180;
+
+    const dLat = radians(lat2 - lat1);
+    const dLon = radians(lon2 - lon1);
+
+    const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(radians(lat1)) *
+        Math.cos(radians(lat2)) *
+        Math.sin(dLon / 2) ** 2;
+
+    return 3958.8 * 2 *
+        Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function clearResults() {
-  markersLayer.clearLayers();
-  resultsEl.innerHTML = "";
-}
+function createCafeCard(cafe, distance, marker) {
+    const card = document.createElement("li");
+    card.className = "result-card";
+    card.tabIndex = 0;
 
-function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
-  const toRad = (value) => (value * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLon = toRad(lon2 - lon1);
-  const originLat = toRad(lat1);
-  const targetLat = toRad(lat2);
+    const header = document.createElement("div");
+    header.className = "result-header";
 
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.sin(dLon / 2) * Math.sin(dLon / 2) * Math.cos(originLat) * Math.cos(targetLat);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return EARTH_RADIUS_METERS * c;
-}
+    const title = document.createElement("h3");
+    title.className = "result-title";
+    title.textContent = cafe.name || "Unnamed Café";
 
-function formatDistance(distanceMeters) {
-  if (!Number.isFinite(distanceMeters)) return null;
-  if (distanceMeters < 1000) {
-    return `${Math.round(distanceMeters)} m away`;
-  }
-  const kilometers = distanceMeters / 1000;
-  return `${kilometers.toFixed(kilometers < 10 ? 1 : 0)} km away`;
-}
+    const distanceLabel = document.createElement("span");
+    distanceLabel.className = "distance-label";
+    distanceLabel.textContent = `${distance.toFixed(1)} mi`;
 
-function focusCafeOnMap(cafe, marker) {
-  const zoom = Math.max(map.getZoom(), 16);
-  map.setView([cafe.lat, cafe.lon], zoom);
-  if (marker) {
-    marker.openPopup();
-  }
-}
+    header.append(title, distanceLabel);
 
-function buildResultItem(cafe, distanceMeters, marker) {
-  const item = document.createElement("li");
-  item.className = "result-card";
-  item.tabIndex = 0;
+    const address = document.createElement("p");
+    address.className = "result-meta";
+    address.textContent =
+        cafe.address || "Address unavailable";
 
-  const header = document.createElement("div");
-  header.className = "result-header";
+    const directions = document.createElement("a");
+    directions.className = "directions-link";
+    directions.textContent = "Get directions";
 
-  const title = document.createElement("h3");
-  title.className = "result-title";
-  title.textContent = cafe.name || "Unnamed Cafe";
-  header.appendChild(title);
+    directions.href =
+        "https://www.google.com/maps/dir/?api=1&destination=" +
+        encodeURIComponent(`${cafe.lat},${cafe.lon}`);
 
-  const distanceLabel = formatDistance(distanceMeters);
-  if (distanceLabel) {
-@@ -128,98 +151,203 @@ function zoomForRadius(radius) {
-  if (radius <= 8000) return 12;
-  return 11;
+    directions.target = "_blank";
+    directions.rel = "noopener noreferrer";
+
+    directions.addEventListener("click", event => {
+        event.stopPropagation();
+    });
+
+    function focusCafe() {
+        map.setView([cafe.lat, cafe.lon], 17);
+        marker.openPopup();
+
+        if (window.innerWidth <= 900) {
+            document.querySelector(".map-panel")
+                .scrollIntoView({ behavior: "smooth" });
+        }
+    }
+
+    card.addEventListener("click", focusCafe);
+
+    card.addEventListener("keydown", event => {
+        if (event.target === card &&
+            (event.key === "Enter" || event.key === " ")) {
+            event.preventDefault();
+            focusCafe();
+        }
+    });
+
+    card.append(header, address, directions);
+
+    return card;
 }
 
 function renderCafes(cafes) {
-  clearResults();
+    markersLayer.clearLayers();
+    resultsEl.replaceChildren();
 
-  if (!cafes.length) {
-    setStatus("No cafés found nearby. Try widening the search radius.", { isError: true });
-    const emptyItem = document.createElement("li");
-    emptyItem.className = "result-card";
-    const message = document.createElement("p");
-    message.className = "result-meta";
-    message.textContent = "No cafés found.";
-    emptyItem.appendChild(message);
-    resultsEl.appendChild(emptyItem);
-    return;
-  }
+    if (!cafes.length) {
+        setStatus("No cafés found. Try another location.");
+        return;
+    }
 
-  setStatus(`Found ${cafes.length} café${cafes.length === 1 ? "" : "s"}.`);
+    const sortedCafes = cafes
+        .filter(cafe =>
+            Number.isFinite(cafe.lat) &&
+            Number.isFinite(cafe.lon)
+        )
+        .map(cafe => ({
+            ...cafe,
+            distance: distanceMiles(
+                currentLocation.lat,
+                currentLocation.lon,
+                cafe.lat,
+                cafe.lon
+            )
+        }))
+        .sort((a, b) => a.distance - b.distance);
 
-  const origin = currentLocation;
+    setStatus(`${sortedCafes.length} cafés found`);
 
-  cafes.forEach((cafe) => {
-    const marker = L.marker([cafe.lat, cafe.lon]).addTo(markersLayer);
-    marker.bindPopup(
-      `<strong>${cafe.name || "Cafe"}</strong>${cafe.address ? `<br>${cafe.address}` : ""}`
-    );
+    sortedCafes.forEach(cafe => {
+        const marker = L.marker(
+            [cafe.lat, cafe.lon],
+            { icon: cafeIcon }
+        ).addTo(markersLayer);
 
-    const distance = origin
-      ? calculateDistanceMeters(origin.lat, origin.lon, cafe.lat, cafe.lon)
-      : null;
+        const popup = document.createElement("div");
 
-    resultsEl.appendChild(buildResultItem(cafe, distance, marker));
-  });
+        const name = document.createElement("strong");
+        name.textContent = cafe.name || "Café";
+
+        const address = document.createElement("p");
+        address.textContent = cafe.address || "";
+
+        popup.append(name, address);
+        marker.bindPopup(popup);
+
+        const card = createCafeCard(
+            cafe,
+            cafe.distance,
+            marker
+        );
+
+        resultsEl.appendChild(card);
+    });
 }
 
-async function fetchCafes(lat, lon, radius) {
-  const params = new URLSearchParams({
-    lat: lat.toString(),
-    lon: lon.toString(),
-    radius: radius.toString(),
-  });
+async function loadCafes(lat, lon) {
+    const requestId = ++activeRequest;
 
-  const response = await fetch(`/api/cafes?${params.toString()}`);
-  if (!response.ok) {
-    throw new Error("Cafe API request failed");
-  }
-  const payload = await response.json();
-  return Array.isArray(payload.cafes) ? payload.cafes : [];
-}
-
-async function loadCafes(lat, lon, radius, { recenter = true } = {}) {
-  setStatus("Searching for cafés…");
-  try {
     currentLocation = { lat, lon };
-    const cafes = await fetchCafes(lat, lon, radius);
-    if (recenter) {
-      map.setView([lat, lon], zoomForRadius(radius));
+
+    const radius = Number(radiusSelect.value);
+
+    setStatus("Searching for nearby cafés...");
+
+    resultsEl.replaceChildren();
+    markersLayer.clearLayers();
+
+    const params = new URLSearchParams({
+        lat,
+        lon,
+        radius
+    });
+
+    try {
+        const response = await fetch(
+            `/api/cafes?${params.toString()}`
+        );
+
+        if (!response.ok) {
+            throw new Error("Unable to retrieve cafés");
+        }
+
+        const data = await response.json();
+
+        if (requestId !== activeRequest) return;
+
+        const cafes = Array.isArray(data.cafes)
+            ? data.cafes
+            : [];
+
+        const filteredCafes = cafes.filter(cafe =>
+            distanceMiles(lat, lon, cafe.lat, cafe.lon)
+                <= radius / 1609.344
+        );
+
+        map.setView(
+            [lat, lon],
+            radius <= 3219 ? 14 : 12
+        );
+
+        renderCafes(filteredCafes);
+
+    } catch (error) {
+        if (requestId !== activeRequest) return;
+
+        console.error(error);
+
+        setStatus(
+            "Unable to load cafés. Please try again.",
+            true
+        );
     }
-    renderCafes(cafes);
-  } catch (error) {
-    console.error(error);
-    setStatus("Unable to load cafés. Please try again.", { isError: true });
-  }
 }
 
-async function geocodePlace(query) {
-  const url = new URL("https://nominatim.openstreetmap.org/search");
-  url.searchParams.set("q", query);
-  url.searchParams.set("format", "jsonv2");
-  url.searchParams.set("limit", "1");
+async function searchLocation() {
+    const query = searchInput.value.trim();
 
-  const response = await fetch(url.toString(), {
-    headers: {
-      "Accept-Language": "en",
-    },
-  });
-  if (!response.ok) {
-    throw new Error("Geocoding request failed");
-  }
-  const data = await response.json();
-  if (!Array.isArray(data) || !data.length) {
-    return null;
-  }
-  const match = data[0];
-  return {
-    lat: parseFloat(match.lat),
-    lon: parseFloat(match.lon),
-    displayName: match.display_name,
-  };
-}
-
-async function handleSearch() {
-  const query = searchInput.value.trim();
-  if (!query) {
-    setStatus("Type a city, neighborhood, or landmark to search.", { isError: true });
-    return;
-  }
-
-  setLoading(searchBtn, true, "Searching…");
-  setStatus("Locating place…");
-
-  try {
-    const location = await geocodePlace(`${query} cafe`);
-    if (!location) {
-      setStatus("Place not found. Try a different search.", { isError: true });
-      return;
+    if (!query) {
+        setStatus("Please enter a city or location.", true);
+        return;
     }
 
-    const radius = parseInt(radiusSelect.value, 10) || 3000;
-    await loadCafes(location.lat, location.lon, radius, { recenter: true });
-  } catch (error) {
-    console.error(error);
-    setStatus("Search failed. Please try again.", { isError: true });
-  } finally {
-    setLoading(searchBtn, false);
-  }
-}
+    searchBtn.disabled = true;
+    searchBtn.textContent = "Searching...";
 
-function handleLocationSuccess(position) {
-  const { latitude, longitude } = position.coords;
-  const radius = parseInt(radiusSelect.value, 10) || 3000;
-  loadCafes(latitude, longitude, radius, { recenter: true });
-}
+    setStatus("Finding your location...");
 
-function handleLocationError(error) {
-  console.error(error);
-  if (isInitialLoad) {
-    setStatus("Allow location access or search for a place to begin.", { isError: true });
-  } else {
-    setStatus(error.message || "Unable to access your location.", { isError: true });
-  }
-}
+    try {
+        const params = new URLSearchParams({
+            q: query,
+            format: "jsonv2",
+            limit: "1"
+        });
 
-function requestUserLocation() {
-  if (!navigator.geolocation) {
-    setStatus("Geolocation isn't supported by your browser.", { isError: true });
-    return;
-  }
+        const response = await fetch(
+            `https://nominatim.openstreetmap.org/search?${params}`
+        );
 
-  setLoading(locateBtn, true, "Locating…");
-  setStatus("Finding your location…");
+        if (!response.ok) {
+            throw new Error("Location search failed");
+        }
 
-  navigator.geolocation.getCurrentPosition(
-    (position) => {
-      setLoading(locateBtn, false);
-      handleLocationSuccess(position);
-    },
-    (error) => {
-      setLoading(locateBtn, false);
-      handleLocationError(error);
-    },
-    {
-      enableHighAccuracy: false,
-      timeout: 15_000,
-      maximumAge: 60_000,
+        const locations = await response.json();
+
+        if (!locations.length) {
+            setStatus("Location not found.", true);
+            return;
+        }
+
+        await loadCafes(
+            Number(locations[0].lat),
+            Number(locations[0].lon)
+        );
+
+    } catch (error) {
+        console.error(error);
+        setStatus("Search failed. Please try again.", true);
+
+    } finally {
+        searchBtn.disabled = false;
+        searchBtn.textContent = "Search";
     }
-  );
 }
+
+function useMyLocation() {
+    if (!navigator.geolocation) {
+        setStatus("Location services are unavailable.", true);
+        return;
+    }
+
+    locateBtn.disabled = true;
+    setStatus("Finding your current location...");
+
+    navigator.geolocation.getCurrentPosition(
+        async position => {
+            try {
+                await loadCafes(
+                    position.coords.latitude,
+                    position.coords.longitude
+                );
+            } finally {
+                locateBtn.disabled = false;
+            }
+        },
+
+        () => {
+            locateBtn.disabled = false;
+
+            setStatus(
+                "Location unavailable. Try searching for a city.",
+                true
+            );
+        },
+
+        {
+            enableHighAccuracy: false,
+            timeout: 15000,
+            maximumAge: 60000
+        }
+    );
+}
+
+searchForm.addEventListener("submit", event => {
+    event.preventDefault();
+    searchLocation();
+});
+
+locateBtn.addEventListener("click", useMyLocation);
 
 radiusSelect.addEventListener("change", () => {
-  if (!currentLocation) {
-    return;
-  }
-  const radius = parseInt(radiusSelect.value, 10) || 3000;
-  loadCafes(currentLocation.lat, currentLocation.lon, radius, { recenter: false });
+    loadCafes(
+        currentLocation.lat,
+        currentLocation.lon
+    );
 });
 
-locateBtn.addEventListener("click", () => {
-  isInitialLoad = false;
-  requestUserLocation();
-});
+/* Default location: Cincinnati */
 
-searchBtn.addEventListener("click", () => {
-  isInitialLoad = false;
-  handleSearch();
-});
-
-searchInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    isInitialLoad = false;
-    handleSearch();
-  }
-});
-
-if (searchForm) {
-  searchForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    isInitialLoad = false;
-    handleSearch();
-  });
-}
-
-(async function init() {
-  try {
-    requestUserLocation();
-  } finally {
-    isInitialLoad = false;
-  }
-})();
+loadCafes(
+    DEFAULT_COORDS.lat,
+    DEFAULT_COORDS.lon
+);
